@@ -1,0 +1,1 @@
+{"$schema":"https://railway.app/railway.schema.json","build":{"buildCommand":"npm install && npm run build","builder":"NIXPACKS"},"deploy":{"healthcheckPath":"/health","healthcheckTimeout":120,"restartPolicyMaxRetries":10,"restartPolicyType":"ON_FAILURE","startCommand":"npm start"}}
