@@ -330,10 +330,10 @@ export const api = {
       auth: false,
     }),
   getGoogleConfig: () =>
-    request<GoogleConfig>("/auth/google-config", { auth: false }),
+    request<GoogleConfig>("/google/config", { auth: false }),
   googleLogin: (body: { idToken: string }) =>
     request<{ token: string; student: Student; created: boolean }>(
-      "/auth/google",
+      "/google/login",
       { method: "POST", body, auth: false },
     ),
   requestPasswordReset: (body: { email: string }) =>
