@@ -11,9 +11,10 @@
   or set the Railway root directory to it).
 - Supabase keys from the Supabase dashboard → Project Settings → API:
   `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
-- The six database migrations applied to the Supabase project
-  (`supabase/migrations/`), RLS enabled, and the private
-  `student-documents` storage bucket created (see `../rebuild-spec.md` §3).
+- The four database migrations applied to the Supabase project
+  (`supabase/migrations/` 0001–0004, fixed 4 Dec 2026 — one canonical
+  10-table schema), RLS enabled, and the private `student-documents`
+  storage bucket created (see `supabase/README.md`).
 
 ## 1. Create the Railway project
 
@@ -58,12 +59,15 @@ Railway redeploys automatically after variable changes.
 In the Supabase dashboard → **Authentication → URL Configuration**:
 
 - **Site URL:** the Railway public URL (e.g. `https://applyra-production.up.railway.app`).
-- **Redirect URLs:** add the same URL plus the auth callback path, e.g.
-  `https://<railway-domain>/auth/callback` (exact path depends on the
-  client auth worker — keep it in sync with the client callback route).
 
-The Supabase → Google redirect (`https://yruoqrkmnibaqmpfuyiw.supabase.co/auth/v1/callback`)
-does **not** change; it is already configured in Google Cloud.
+Do NOT add an `/auth/callback` redirect URL: there is no such route in
+the server or client. Auth in this app is custom session-token auth in
+`students` plus Google ID-token verification server-side
+(`POST /api/auth/google/login`) — there is no Supabase Auth client and no
+Auth callback to allow-list. The Supabase → Google redirect
+(`https://yruoqrkmnibaqmpfuyiw.supabase.co/auth/v1/callback`) does **not**
+change; it is already configured in Google Cloud, and it is the Supabase
+callback, not the app's URL.
 
 ## 5. Add the Railway origin to Google OAuth
 

@@ -5,7 +5,7 @@
  * this environment (no keys in env), so nothing here touches the real
  * project. The SupabaseStore is type-checked and code-reviewed but its
  * live behaviour is NOT covered by these tests; that needs keys +
- * migration 0005 applied. See ENDPOINTS.md.
+ * migrations 0001-0004 applied. See ENDPOINTS.md.
  *
  * Run: npm test   (tsx --test tests/*.test.ts)
  */

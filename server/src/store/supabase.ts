@@ -2,7 +2,7 @@
  * Supabase Store — live implementation backed by Postgres + Storage.
  *
  * Uses the service-role client (server-only). RLS own-rows-only policies
- * are enforced in the DB (migration 0005); the service-role client is
+ * are enforced in the DB (migrations 0001-0004); the service-role client is
  * used here because duplicate checks and admin reads must see across
  * accounts — every query still scopes by student id in code.
  *

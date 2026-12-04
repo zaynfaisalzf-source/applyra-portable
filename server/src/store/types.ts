@@ -5,9 +5,10 @@
  * students, profiles, documents, applications, payments, payment_events,
  * user_authorizations, duplicate_cases, notifications, support_tickets.
  * NOTE: rebuild-spec §3 named them differently (student_profiles,
- * student_documents, ...). Migration 0005 creates the task-model tables;
- * the spec tables are left untouched so nothing already authored is
- * dropped. See ENDPOINTS.md for the reconciliation note.
+ * student_documents, ...). Those spec tables are NOT created anywhere:
+ * migrations 0001-0004 (fixed 4 Dec 2026) define exactly these 10 tables,
+ * once, with status values matching the unions below. See
+ * supabase/README.md for the reconciliation note.
  */
 
 export type Role = "student" | "admin";

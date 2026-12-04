@@ -119,7 +119,7 @@ server/tests/api.test.ts             36 automated tests (node:test) — this bac
 server/tests/jazzcash.test.ts       payments worker's signing/inquiry tests
 server/tests/gateway.test.ts        payments worker's callback/form/status/handoff tests
 server/ENDPOINTS.md                  this file
-supabase/migrations/0005_backend_tables.sql   task-model tables + FKs + indexes + RLS
+supabase/migrations/0001-0004.sql              canonical 10-table schema + FKs + indexes + RLS (fixed 4 Dec 2026)
 ```
 
 Scaffold changes (minimal, noted for the scaffold owner): `src/index.ts`
@@ -176,14 +176,15 @@ JSON body cap raised 1 MB → 10 MB (base64 uploads of ~5.5 MB decode to
    worker's field names/hash orders are marked UNVERIFIED against
    JazzCash's official merchant docs and must be confirmed before the
    first sandbox payment is trusted.
-8. **Data-model reconciliation.** The task model (students, profiles,
-   documents, applications, payments, payment_events,
-   user_authorizations, duplicate_cases, notifications, support_tickets)
-   is what the backend implements; migration `0005` creates those
-   tables with real FKs, indexes and RLS. The spec §3 tables
-   (student_profiles, student_documents, …) are left untouched — the
-   two schemas are NOT merged silently. If the spec tables are adopted
-   instead, only the store layer's table names change.
+8. **Data-model reconciliation (fixed 4 Dec 2026).** The task model
+   (students, profiles, documents, applications, payments,
+   payment_events, user_authorizations, duplicate_cases, notifications,
+   support_tickets) is what the backend implements; migrations
+   `0001`–`0004` now define exactly those 10 tables, once, with status
+   values matching the server. The spec §3 tables (student_profiles,
+   student_documents, …) are NOT created anywhere — the old 0002/0003
+   spec tables and the old 0005 collided (CREATE TABLE IF NOT EXISTS
+   silently skipped 0005), so they were removed, not merged.
 9. **Google Login is never marked ACTIVE by code.** `googleAuthReport`
    reports tests 1, 2, 6 as `not_run` until a real browser login passes
    them; Testing consent screen + origins are operator blockers.
@@ -202,7 +203,7 @@ dist/index.js`, `STORE=memory`): register returns token+student,
 Supabase is reachable from this environment (no keys in env), so
 **nothing was tested against the real Supabase project**. The
 `SupabaseStore` is type-checked and follows the same `Store`
-interface, but its live behaviour (including migration 0005 and RLS)
+interface, but its live behaviour (including migrations 0001-0004 and RLS)
 is **unverified until keys are provided and the migration is applied**.
 
 Coverage includes: register/login/wrong-password, blocked login,
@@ -220,7 +221,7 @@ Submitted, session expiry, legacy SHA-256 → bcrypt migration,
 ticket validation.
 
 **Not covered / still open:**
-- Live Supabase: apply migration `0005`, set env vars, re-run a live
+- Live Supabase: apply migrations `0001`-`0004`, set env vars, re-run a live
   smoke test (register → profile → upload → application → payment).
 - JazzCash: sandbox merchant credentials not supplied; the payments
   worker's signing/inquiry module has now landed

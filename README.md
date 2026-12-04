@@ -86,11 +86,13 @@ applyra-portable/
 - **Duplicate identity = full account block.** Same passport/CNIC on a second
   account → 2nd account `blocked_duplicate`, no free credit, flagged for
   Super Admin review. Not just a rejected verification.
-- **Per-student isolation.** Every query is scoped by `auth.uid()` (RLS); a
-  student can never read another student's profile, documents, or progress.
+- **Per-student isolation.** Every query is scoped by the session student's
+  id in server code, with RLS own-rows-only policies (via
+  `students.auth_user_id`) as defence-in-depth; a student can never read
+  another student's profile, documents, or progress.
 - **Payments:** the browser redirect alone must NEVER unlock anything.
   Unlock only after server-side JazzCash verification.
-- **No fake data.** All six tables and the `student-documents` bucket start empty.
+- **No fake data.** All ten tables and the `student-documents` bucket start empty.
 - **Secrets server-only.** `SUPABASE_SERVICE_ROLE_KEY` and all JazzCash secrets
   never appear in client code or client bundles.
 

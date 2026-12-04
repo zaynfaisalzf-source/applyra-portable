@@ -1,15 +1,15 @@
 # Applyra — Data Migration Note (artifact SQLite → Supabase Postgres)
 
 **Status: authored only — nothing here has been applied to the live Supabase
-project.** The six-table migrations in `supabase/migrations/` are new files,
-written fresh from the rebuild spec (`~/workspace/applyra/rebuild-spec.md`
-§3) and the live Drizzle/SQLite schema. They do **not** copy the older
-`20261204000001_core_schema.sql` / `20261204000002_private_storage.sql`
-files that exist in the local `applyra-2` space copy — different filenames,
-different column names (`id` vs `student_id` as the profile PK), and a
-different table set (the older files predate `payment_events` and
-`user_authorizations`). If both sets were ever applied to the same project
-they would conflict; apply **only** the `0001`–`0004` files in this folder.
+project.** The migrations in `supabase/migrations/` (`0001`–`0004`, fixed
+4 Dec 2026) define one canonical 10-table schema matching the Express
+server exactly (`students`, `profiles`, `documents`, `applications`,
+`payments`, `payment_events`, `user_authorizations`, `duplicate_cases`,
+`notifications`, `support_tickets`). The earlier rebuild-spec tables
+(`student_profiles` / `student_documents`) are NOT created anywhere and
+must not be imported into — the server never reads them. If both the old
+spec files and this set were ever applied to the same project they would
+conflict; apply **only** the `0001`–`0004` files in this folder.
 
 ## 1. What the live SQLite database actually contains
 
@@ -18,18 +18,18 @@ Verified by direct inspection of the artifact database
 
 | SQLite table | Rows | Fate in the new schema |
 |---|---|---|
-| `students` | 1 | → Supabase Auth user + `student_profiles` row (§2) |
-| `profiles` | 1 | → merged into `student_profiles` (§2, §3) |
-| `documents` | 0 | → `student_documents` (nothing to move) |
+| `students` | 1 | → `students` row (§2) |
+| `profiles` | 1 | → `profiles` row, same student (§2, §3) |
+| `documents` | 0 | → `documents` (nothing to move) |
 | `applications` | 0 | → `applications` (nothing to move) |
 | `payments` | 0 | → `payments` (nothing to move) |
-| `duplicate_cases` | 0 | → concept replaced by `user_authorizations` (§4) |
-| `notifications` | 1 | **No counterpart** in the six-table spec — not migrated (§5) |
-| `support_tickets` | 0 | **No counterpart** in the six-table spec — not migrated (§5) |
+| `duplicate_cases` | 0 | → `duplicate_cases` (nothing to move) |
+| `notifications` | 1 | → `notifications` row (§5) |
+| `support_tickets` | 0 | → `support_tickets` (nothing to move) |
 
-**`payment_events` and `user_authorizations` are NEW tables required by the
-rebuild spec (§3). They do not exist in SQLite and have no rows to migrate —
-they start empty and are populated only by real runtime events afterwards.**
+**`payment_events` and `user_authorizations` are NEW tables.** They do not
+exist in SQLite and have no rows to migrate — they start empty and are
+populated only by real runtime events afterwards.
 
 Net effect: the only real data to carry over is **1 student + 1 profile +
 1 notification**. Everything else starts empty, and the production tables
@@ -39,44 +39,43 @@ start with **no fake records, no demo payments, no seeded profiles**.
 
 SQLite uses `INTEGER PRIMARY KEY AUTOINCREMENT`; Postgres uses uuids.
 
-- **Students:** the old integer `students.id` is discarded as a key. The
-  student must exist in **Supabase Auth** first (sign up / sign in, or be
-  created by an admin via the Auth API). The new `student_profiles.id` **is
-  the Supabase Auth user id** (`auth.users.id`), a uuid. Keep a one-off
-  mapping table during the import (old integer id → new auth uuid) and
-  delete it afterwards; never store the old integer as a production key.
-- **All other tables:** generate fresh uuids (`gen_random_uuid()`) on
-  import; resolve `student_id` through the mapping table above.
+- **Students:** the old integer `students.id` is discarded as a key.
+  Generate a fresh uuid (`gen_random_uuid()`) for the `students` row and
+  keep a one-off mapping table during the import (old integer id → new
+  uuid); delete it afterwards. `auth_user_id` stays NULL unless the
+  student later links a Supabase Auth / Google identity.
+- **All other tables:** generate fresh uuids on import; resolve
+  `student_id` through the mapping table above.
 - **Timestamps:** SQLite stores epoch integers (`created_at INTEGER`).
   Convert with `to_timestamp(epoch)` on import.
 - **Passwords are NOT migrated.** `students.password_hash` / `salt` must
-  never leave the artifact. The student sets a new password through
-  Supabase Auth (or signs in with Google); the old hash is destroyed with
-  the artifact database. Document this to the student before cutover.
+  never leave the artifact. The student sets a new password through the
+  app's reset flow after cutover. Document this to the student before
+  cutover.
 
 ## 3. Field-level mapping (student + profile)
 
-`students` → `student_profiles`:
+`students` → `students` (same names, except the id):
 
-| SQLite `students` | New `student_profiles` | Notes |
+| SQLite `students` | New `students` | Notes |
 |---|---|---|
-| `id` (int) | `id` (uuid) | = new Supabase Auth user id (§2) |
-| `email` | `email` | unique, must match the Auth email |
+| `id` (int) | `id` (uuid) | fresh uuid (§2); `auth_user_id` NULL for now |
+| `email` | `email` | unique |
 | `full_name` | `full_name` | |
 | `password_hash`, `salt` | — | **not migrated** (§2) |
-| `role`, `status` | — | role/status live in Auth + `user_authorizations` now |
-| `free_credit_used` (0/1) | `applications.is_free_application` | per-application flag, not a student flag; a used free credit means the student's first application (if any) was free — with 0 applications on record, the free credit is still available, subject to identity verification |
-| `session_token` | — | sessions are Supabase Auth JWTs now |
-| `email_verified` | — | Supabase Auth `email_confirmed_at` is the source of truth |
-| `verify_code`, `reset_code` | — | Auth email flows replace these; do not carry codes over |
+| `role`, `status` | `role`, `status` | same values (`student`/`admin`, `active`/`blocked`) |
+| `free_credit_used` (0/1) | `free_credit_used` | same |
+| `session_token` | — | sessions are re-issued on next login; do not carry tokens over |
+| `email_verified` | `email_verified` | same (0/1) |
+| `verify_code`, `reset_code` | — | do not carry codes over |
 
-`profiles` → `student_profiles` (§3 profile is deliberately slim):
+`profiles` → `profiles` (same names — the 18 fields all have columns
+here, so the old "18 extra fields" open decision is resolved):
 
-| SQLite `profiles` | New location | Notes |
+| SQLite `profiles` | New `profiles` | Notes |
 |---|---|---|
-| `student_id` | `student_profiles.id` | same row, same owner |
-| `phone`, `cnic`, `passport` | `phone`, `cnic_number`, `passport_number` | renamed; unique-when-present indexes enforce duplicate detection |
-| `dob`, `nationality`, `country_residence`, `address`, `current_university`, `degree`, `major`, `semester`, `cgpa`, `graduation_year`, `achievements`, `language_test`, `language_score`, `income_range`, `sponsor`, `identity_key` | **no column in spec §3** | **Open decision, not silently dropped.** These 18 fields exist in the live profile but the rebuild spec's `student_profiles` does not define them. Before importing the 1 profile, decide: (a) extend `student_profiles` with these columns in a follow-up migration, or (b) move them to a `student_profile_details` extension table. Do **not** discard them without Bilal's call — the single existing profile is real student data. |
+| `student_id` | `student_id` | resolved through the §2 mapping table |
+| `dob`, `nationality`, `country_residence`, `phone`, `cnic`, `passport`, `address`, `current_university`, `degree`, `major`, `semester`, `cgpa`, `graduation_year`, `achievements`, `language_test`, `language_score`, `income_range`, `sponsor`, `identity_key` | same column names | copy as-is (all text) |
 
 ## 4. The empty tables and the two new tables
 
@@ -84,38 +83,29 @@ SQLite uses `INTEGER PRIMARY KEY AUTOINCREMENT`; Postgres uses uuids.
   `blob_key`; the new schema stores a `storage_path` in the private
   `student-documents` bucket. With 0 rows there is nothing to re-upload —
   but if files are added before cutover, re-upload each file to
-  `<auth-uid>/<document-id>/<filename>` and insert the row with
-  `upload_status = 'ready'`.
+  `<student-id>/<document-id>/<filename>` and insert the row with
+  `status = 'Verified'`.
 - **`applications` (0 rows):** value mapping for any future rows —
-  SQLite `stage` defaults to `0`, the new CHECK requires 1–10, so map
-  `0 → 1`; status `'Draft'` → `'draft'` (lowercase enum); `uses_free_credit`
-  (0/1) → `is_free_application` (boolean); `opportunity_name` →
-  `opportunity`; `opportunity_id`/`country`/`authorized_at` have no
-  counterpart in §3 and would need a follow-up migration if required.
-- **`payments` (0 rows):** `txn_ref` → `jazzcash_txn_ref` (unique);
-  `amount` (TEXT) → `amount numeric(10,2)`; status values are free text in
-  SQLite (`'Payment required'`) and must map to
-  `pending` / `verified` / `failed` / `refunded`; the `gateway_*` and
-  `amount_pkr` / `net_settlement_pkr` fields have no column in §3 — gateway
-  detail belongs in `payment_events.payload` (jsonb) going forward.
-- **`duplicate_cases` (0 rows) → `user_authorizations` (new):** the concept
-  carries over but the shape changes — `blocked_student_id` →
-  `student_id`, `existing_student_id` → `duplicate_of_student_id`,
-  `match_type`/`reason` → `reason` (`duplicate_passport` /
-  `duplicate_cnic`), `status` → `blocked_duplicate` / `pending_review` /
-  `active`. No rows to convert.
-- **`payment_events` (new, no SQLite equivalent):** append-only audit log.
-  Starts empty; the first rows come from real sandbox payment tests.
+  SQLite `stage` defaults to `0`, the new CHECK allows 0–7, so `0` maps
+  as-is; status values are already capitalised (`'Draft'`,
+  `'Payment required'`, …) and map as-is; `uses_free_credit` (0/1) →
+  `uses_free_credit` (boolean); `opportunity_id`, `opportunity_name`,
+  `country`, `authorized_at` all have columns.
+- **`payments` (0 rows):** `txn_ref` → `txn_ref` (unique); `amount`
+  (TEXT) → `amount` numeric; status values are already capitalised
+  (`'Payment required'`, …) and map as-is; `gateway_status`,
+  `gateway_fee_pkr`, `net_settlement_pkr`, `settlement_status`,
+  `amount_pkr` all have columns.
+- **`duplicate_cases` (0 rows):** same shape; no rows to convert.
+- **`payment_events` / `user_authorizations` (new):** start empty; the
+  first rows come from real runtime events. Insert a `user_authorizations`
+  row with `status = 'active'` for the imported student at cutover, so
+  the blocked-check has a row to read.
 
 ## 5. What is deliberately NOT migrated
 
-- **The 1 `notifications` row:** the six-table spec has no notifications
-  table. Record its title/body separately (outside this migration) if
-  Bilal wants the message preserved; otherwise it is dropped at cutover
-  with his acknowledgement. Do not invent a notifications table to hold it.
-- **`support_tickets` (0 rows):** no counterpart table; support history
-  starts empty. If ticket support is needed later, it is a new feature
-  with its own migration.
+- **Session tokens and verification/reset codes** — re-issued after
+  cutover; never carried over.
 - **Anything marked "test"/"demo":** the live database holds one real
   student; no demo rows exist and none are created.
 
@@ -130,24 +120,23 @@ import — RLS blocks client inserts of another user's rows by design.
 2. **Export** the three non-empty tables to CSV/JSON:
    `sqlite3 -header -csv app.db "select * from students;" > students.csv`
    (same for `profiles`, `notifications`).
-3. **Create the Auth user** for the student in Supabase (signup or Admin
-   API) and record the returned uuid. The student then resets/sets their
-   password — see §2.
-4. **Import the profile** with a script (service-role client):
-   insert `student_profiles` with `id = <auth uuid>`, mapped fields per
-   §3; insert the row into `user_authorizations` with `status = 'active'`
-   for the same student (so the blocked-check has a row to read).
-5. **Verify counts** before cutover (queries in `README.md`):
-   `student_profiles` = 1, `user_authorizations` = 1, all other tables = 0,
-   bucket `student-documents` empty.
-6. **Confirm with the student** that their dashboard shows their own name
+3. **Import** with a script (service-role client): insert `students` with
+   a fresh uuid (record the old-id → new-uuid mapping), then `profiles`
+   and `notifications` through the mapping; insert `user_authorizations`
+   with `status = 'active'` for the student.
+4. **Verify counts** before cutover (queries in `README.md`):
+   `students` = 1, `profiles` = 1, `notifications` = 1,
+   `user_authorizations` = 1, all other tables = 0, bucket
+   `student-documents` empty.
+5. **Confirm with the student** that their dashboard shows their own name
    and their profile data, then decommission `app.db` (keep the backup
    file, do not delete it).
 
 ## 7. Production start state
 
 After the migrations and the §6 import, production is: **1 real student,
-1 profile, 1 active authorization, 0 applications, 0 documents, 0
-payments, 0 payment events, empty private bucket**. No fake records, no
-demo payments, no seeded admin data — the Super Admin account is Bilal's
-own (`zaynfaisalzf@gmail.com`), created by him signing in, never seeded.
+1 profile, 1 notification, 1 active authorization, 0 applications,
+0 documents, 0 payments, 0 payment events, empty private bucket**. No fake
+records, no demo payments, no seeded admin data — the Super Admin account
+is Bilal's own (`zaynfaisalzf@gmail.com`), created by him signing in,
+never seeded.

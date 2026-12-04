@@ -174,13 +174,12 @@ going live.
 
 ## Design notes / known limitations
 
-- **Duplicate-payment guard**: one active payment row per application.
-  `start` reuses the existing row and txn ref while it is payable
+- **Duplicate-payment guard**: one payment row per application, enforced
+  by the UNIQUE constraint on `payments.application_id` (migration
+  0002). `start` reuses the existing row and txn ref while it is payable
   (idempotent retry). A `Verified` payment cannot be paid again
-  (409). There is a read-then-write race if two starts land at the
-  same instant; migration 0005 should add a partial unique index on
-  `payments(application_id) WHERE status IN ('Payment required',
-  'Pending')` to close it.
+  (409). The unique constraint — not application code — is the backstop
+  against two starts landing at the same instant.
 - **Txn refs**: `APPLYRA-<first 8 hex of the application id>-<16
   random hex>`, e.g. `APPLYRA-123e4567-abcdef0123456789`. Unique per
   payment attempt; the DB unique constraint on `txn_ref` is the
@@ -196,16 +195,12 @@ going live.
   returned by any endpoint. If JazzCash offers a server-side
   session/token API for this merchant account, migrate to it and drop
   the password from the form.
-- **Status values**: this module uses the Store's values
-  (`"Pending"` / `"Verified"` / `"Failed"` …). The rebuild spec §3
-  spells them lowercase (`pending` / `verified` / `failed`) and
-  migration 0002's check constraint uses lowercase. The
-  store/migration owner must map the two when migration 0005 (the
-  task-model tables the `SupabaseStore` expects) is authored; until
-  then the module runs against the `MemoryStore` in tests and the
-  `SupabaseStore` only once 0005 exists. Event types written by this
-  module are exactly `initiated` / `callback_received` / `verified` /
-  `failed` (the migration 0002 set).
+- **Status values** (fixed 4 Dec 2026): this module uses the Store's
+  values (`"Pending"` / `"Verified"` / `"Failed"` …) and migration
+  0002's check constraints now use the same capitalised values — the
+  old lowercase spec/migration mismatch is resolved. Event types
+  written by this module are exactly `initiated` / `callback_received` /
+  `verified` / `failed`.
 - **Inquiry is authoritative**: the callback's `pp_SecureHash` is
   verified first, but the unlock decision rests on the server-to-server
   inquiry. If the inquiry URL is not configured, a genuine-looking
