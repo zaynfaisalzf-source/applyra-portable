@@ -156,13 +156,14 @@ JSON body cap raised 1 MB → 10 MB (base64 uploads of ~5.5 MB decode to
    submission endpoint is provided. If submission is later specified,
    add an explicit `submitApplication` action with its own checks
    rather than extending the stage counter.
-6. **Mail transport gap (documented, not papered over).**
-   `resendVerification` / `requestPasswordReset` generate and store the
-   6-digit codes but this server sends **no email** (no mail transport
-   is wired). The rebuild must use **Supabase Auth email** for
-   verification/reset delivery; until that is wired, codes are only
-   verifiable via the database. Codes are never returned in API
-   responses.
+6. **Mail transport (fixed 5 Dec 2026).** Verification and reset codes
+   are emailed via Resend (`server/src/mail.ts`, `RESEND_API_KEY` +
+   `EMAIL_FROM`; see `.env.example`). `register`, `resendVerification`
+   and `requestPasswordReset` send the code after storing it; the send
+   never throws and never fails the endpoint, and the code is never
+   returned in an API response. Without a key the send is skipped and
+   logged and auth works exactly as before. Resend only delivers from a
+   verified sender domain (or `onboarding@resend.dev` for testing).
 7. **JazzCash signing/verification is the payments worker's module**
    (`server/src/payments/jazzcash.ts` — request signing, hosted-checkout
    payload, server-side inquiry — plus `service.ts` callback
@@ -232,4 +233,6 @@ ticket validation.
   trusted, and no sandbox transaction has been run yet.
 - Google: real browser login (tests 1, 2, 6) — needs test users added
   on the Testing consent screen.
-- Mail: Supabase Auth email wiring for verification/reset delivery.
+- Mail: Resend transport is wired (server/src/mail.ts); still needs a
+  real RESEND_API_KEY set on Railway plus a verified sender domain
+  (or onboarding@resend.dev for testing) before students receive codes.

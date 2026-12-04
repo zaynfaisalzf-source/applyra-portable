@@ -15,6 +15,11 @@ export const GOOGLE_CLIENT_ID_DEFAULT =
 
 export const SUPER_ADMIN_EMAIL_DEFAULT = "zaynfaisalzf@gmail.com";
 
+/** Default sender identity for verification/reset emails.
+ *  Resend only delivers from domains verified in the Resend dashboard
+ *  (or its test sender onboarding@resend.dev); see .env.example. */
+export const EMAIL_FROM_DEFAULT = "Applyra <noreply@applyra.app>";
+
 /** Session lifetime for Applyra-issued tokens. The original applyra-2
  *  sessions never expired; this is a deliberate fix (see ENDPOINTS.md). */
 export const SESSION_TTL_DAYS_DEFAULT = 30;
@@ -36,6 +41,12 @@ export interface Settings {
   jazzcashFeePkr: number;
   superAdminEmail: string;
   sessionTtlDays: number;
+  /** Resend API key for verification/reset emails. Undefined = mail
+   *  is not configured; the server still starts and auth still works,
+   *  but no email is sent (see src/mail.ts). Never logged. */
+  resendApiKey: string | undefined;
+  /** Sender identity for verification/reset emails. */
+  emailFrom: string;
   /** Test-only overrides (set via setTestSettings). Never used in prod. */
   testOverrides?: Partial<Settings>;
 }
@@ -71,6 +82,8 @@ function readSettings(): Settings {
     sessionTtlDays:
       Number(env.SESSION_TTL_DAYS ?? SESSION_TTL_DAYS_DEFAULT) ||
       SESSION_TTL_DAYS_DEFAULT,
+    resendApiKey: env.RESEND_API_KEY || undefined,
+    emailFrom: env.EMAIL_FROM || EMAIL_FROM_DEFAULT,
   };
   return { ...base, ...testOverrides };
 }
@@ -83,4 +96,11 @@ export function settings(): Settings {
 /** True when the server has enough Supabase config to use the live store. */
 export function supabaseConfigured(s: Settings = readSettings()): boolean {
   return Boolean(s.supabaseUrl && s.supabaseAnonKey && s.supabaseServiceRoleKey);
+}
+
+/** True when a Resend API key is configured, i.e. verification/reset
+ *  emails can actually be sent. False is not an error — auth still
+ *  works and codes are still generated; only delivery is skipped. */
+export function mailConfigured(s: Settings = readSettings()): boolean {
+  return Boolean(s.resendApiKey);
 }

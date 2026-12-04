@@ -8,9 +8,11 @@
  *   of legacy hashes on login.
  * - Sessions expire (30 days by default); applyra-2 sessions never did.
  * - Verification/reset codes are stored but NEVER returned in responses.
- * - Mail transport is a documented gap: codes are generated server-side
- *   but no email is sent by this server. Use Supabase Auth email for
- *   verification/reset delivery in the deployed app (see ENDPOINTS.md).
+ * - Mail transport: verification and reset codes are emailed via Resend
+ *   (src/mail.ts, RESEND_API_KEY). If no key is configured the send is
+ *   skipped and logged, but auth still works exactly as before — the
+ *   endpoints never fail because an email could not be sent, and the
+ *   code is never returned in a response.
  */
 import { Router, type Request, type Response } from "express";
 import {
@@ -21,6 +23,7 @@ import {
   verifyPassword,
 } from "../auth";
 import { ApiError, asyncHandler, authenticate } from "../errors";
+import { sendPasswordResetEmail, sendVerificationEmail } from "../mail";
 import { getStore } from "../store";
 import { publicStudent } from "../store/types";
 import {
@@ -45,6 +48,7 @@ authRouter.post(
     const isFirstAccount = (await store.countStudents()) === 0;
     const { hash, salt } = await hashPassword(body.password);
     const token = newSessionToken();
+    const verifyCode = newSixDigitCode();
     const student = await store.createStudent({
       email: body.email,
       fullName: body.fullName,
@@ -54,7 +58,7 @@ authRouter.post(
       status: "active",
       freeCreditUsed: 0,
       emailVerified: 0,
-      verifyCode: newSixDigitCode(),
+      verifyCode,
       resetCode: null,
       sessionToken: token,
       sessionExpiresAt: newSessionExpiry(),
@@ -65,7 +69,11 @@ authRouter.post(
       "Welcome to Applyra",
       "Your account was created. Verify your email to unlock your dashboard.",
     );
-    // verifyCode is stored server-side only and NEVER returned.
+    // Email the verification code. sendVerificationEmail never throws
+    // and never fails the request — without a Resend key (or on a send
+    // failure) it logs and returns false; the code stays stored
+    // server-side and is NEVER returned in the response.
+    await sendVerificationEmail(body.email, verifyCode);
     res.status(201).json({ token, student: publicStudent(student) });
   }),
 );
@@ -91,10 +99,11 @@ authRouter.post(
     const store = getStore();
     const student = await store.getStudentByEmail(body.email);
     // Always { ok: true } — never reveal whether the email exists.
-    // NOTE: no email is actually sent by this server (no mail transport).
-    // Delivery must come from Supabase Auth email; see ENDPOINTS.md.
     if (student && !student.emailVerified) {
-      await store.updateStudent(student.id, { verifyCode: newSixDigitCode() });
+      const verifyCode = newSixDigitCode();
+      await store.updateStudent(student.id, { verifyCode });
+      // Send is best-effort: never throws, never fails this endpoint.
+      await sendVerificationEmail(body.email, verifyCode);
     }
     res.json({ ok: true });
   }),
@@ -148,9 +157,11 @@ authRouter.post(
     const store = getStore();
     const student = await store.getStudentByEmail(body.email);
     // Always { ok: true } — never reveal whether the email exists.
-    // NOTE: no email is actually sent by this server (no mail transport).
     if (student) {
-      await store.updateStudent(student.id, { resetCode: newSixDigitCode() });
+      const resetCode = newSixDigitCode();
+      await store.updateStudent(student.id, { resetCode });
+      // Send is best-effort: never throws, never fails this endpoint.
+      await sendPasswordResetEmail(body.email, resetCode);
     }
     res.json({ ok: true });
   }),

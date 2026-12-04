@@ -15,6 +15,8 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import { createHash } from "node:crypto";
 import { apiRouter } from "../src/routes/api";
 import { errorHandler } from "../src/errors";
+import { clearTestSettings, setTestSettings } from "../src/config/settings";
+import { resetMailFetch, setMailFetch } from "../src/mail";
 import { getStore, setStore } from "../src/store";
 import { MemoryStore } from "../src/store/memory";
 import { resetGoogleVerifier, setGoogleVerifier } from "../src/google";
@@ -101,6 +103,8 @@ beforeEach(() => {
 afterEach(() => {
   resetGoogleVerifier();
   resetInquiryHandler();
+  resetMailFetch();
+  clearTestSettings();
 });
 
 describe("auth: register / login / wrong password", () => {
@@ -667,5 +671,111 @@ describe("notifications / tickets / export", () => {
     const u = await register("tick@example.com", "Student");
     const bad = await call("/api/support/tickets", { token: u.token, subject: "Hi", message: "x" });
     assert.equal(bad.status, 400);
+  });
+});
+
+describe("mail: Resend verification/reset emails", () => {
+  interface MailCall {
+    url: string;
+    init: RequestInit;
+  }
+  const calls: MailCall[] = [];
+
+  /** Stub mail.ts's fetch: record the Resend request, answer with a status. */
+  function stubMailFetch(status: number): void {
+    calls.length = 0;
+    setMailFetch((async (input: unknown, init?: RequestInit) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      return new Response(
+        JSON.stringify(status === 200 ? { id: "re_test_id" } : { message: "Invalid API key" }),
+        { status },
+      );
+    }) as typeof fetch);
+  }
+
+  function mailBody(call: MailCall): Record<string, any> {
+    return JSON.parse(String(call.init.body)) as Record<string, any>;
+  }
+
+  test("register sends verification email via Resend; code never in response", async () => {
+    setTestSettings({ resendApiKey: "re_test_dummy_key" });
+    stubMailFetch(200);
+    const res = await call("/api/auth/register", {
+      fullName: "Mail User",
+      email: "mail@example.com",
+      password: "password123",
+    });
+    assert.equal(res.status, 201);
+    assert.equal("verifyCode" in (res.json.student ?? {}), false);
+    assert.equal(calls.length, 1, "register should attempt exactly one email send");
+    const [c] = calls;
+    assert.equal(c.url, "https://api.resend.com/emails");
+    assert.equal(c.init.method, "POST");
+    const headers = c.init.headers as Record<string, string>;
+    assert.equal(headers.Authorization, "Bearer re_test_dummy_key");
+    const body = mailBody(c);
+    assert.equal(body.from, "Applyra <noreply@applyra.app>");
+    assert.deepEqual(body.to, ["mail@example.com"]);
+    assert.ok(String(body.subject).toLowerCase().includes("verification"));
+    const student = await getStore().getStudentByEmail("mail@example.com");
+    assert.ok(student?.verifyCode);
+    assert.ok(String(body.html).includes(student!.verifyCode!));
+    assert.ok(String(body.text).includes(student!.verifyCode!));
+  });
+
+  test("resend-verification sends a fresh code email", async () => {
+    setTestSettings({ resendApiKey: "re_test_dummy_key" });
+    stubMailFetch(200);
+    await register("resend@example.com");
+    calls.length = 0;
+    const res = await call("/api/auth/resend-verification", { email: "resend@example.com" });
+    assert.equal(res.status, 200);
+    assert.equal(calls.length, 1);
+    const student = await getStore().getStudentByEmail("resend@example.com");
+    assert.ok(student?.verifyCode);
+    assert.ok(String(mailBody(calls[0]).html).includes(student!.verifyCode!));
+  });
+
+  test("request-password-reset sends reset email with the stored code", async () => {
+    setTestSettings({ resendApiKey: "re_test_dummy_key" });
+    stubMailFetch(200);
+    await register("resetmail@example.com");
+    calls.length = 0;
+    const res = await call("/api/auth/request-password-reset", { email: "resetmail@example.com" });
+    assert.equal(res.status, 200);
+    assert.equal("resetCode" in res.json, false);
+    assert.equal(calls.length, 1);
+    const body = mailBody(calls[0]);
+    assert.ok(String(body.subject).toLowerCase().includes("reset"));
+    const student = await getStore().getStudentByEmail("resetmail@example.com");
+    assert.ok(student?.resetCode);
+    assert.ok(String(body.html).includes(student!.resetCode!));
+  });
+
+  test("Resend failure (401) does not fail register", async () => {
+    setTestSettings({ resendApiKey: "re_test_invalid_key" });
+    stubMailFetch(401);
+    const res = await call("/api/auth/register", {
+      fullName: "Fail User",
+      email: "fail@example.com",
+      password: "password123",
+    });
+    assert.equal(res.status, 201);
+    assert.equal(calls.length, 1, "send was attempted");
+    assert.ok(res.json.token);
+  });
+
+  test("no API key: register still works and no send is attempted", async () => {
+    setTestSettings({ resendApiKey: undefined });
+    stubMailFetch(200);
+    const res = await call("/api/auth/register", {
+      fullName: "No Mail User",
+      email: "nomail@example.com",
+      password: "password123",
+    });
+    assert.equal(res.status, 201);
+    assert.equal(calls.length, 0, "no send without a Resend key");
+    const student = await getStore().getStudentByEmail("nomail@example.com");
+    assert.ok(student?.verifyCode, "code is still generated and stored");
   });
 });

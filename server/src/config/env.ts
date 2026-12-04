@@ -35,6 +35,15 @@ const envSchema = z.object({
   // Super Admin — Bilal Faisal only.
   SUPER_ADMIN_EMAIL: z.string().email().default("zaynfaisalzf@gmail.com"),
 
+  // Resend — email delivery for verification/reset codes. OPTIONAL:
+  // without RESEND_API_KEY the server still starts and auth still works,
+  // but no email is sent (see src/mail.ts). Never commit a real key.
+  RESEND_API_KEY: z.string().min(1).optional(),
+  // Sender identity for verification/reset emails. Must be a domain
+  // verified in the Resend dashboard (or onboarding@resend.dev for
+  // initial testing); defaults to Applyra <noreply@applyra.app>.
+  EMAIL_FROM: z.string().min(1).optional(),
+
   // Postgres connection string (only if a direct DB connection is needed
   // in addition to the Supabase client; not required for normal operation).
   DATABASE_URL: z.string().url().optional(),
