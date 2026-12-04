@@ -43,6 +43,12 @@ app.use(
   }),
 );
 
+// Railway terminates TLS at its edge proxy and forwards the real client
+// IP in X-Forwarded-For — Express must trust one proxy hop, otherwise
+// express-rate-limit sees every user as the same proxy IP (and logs
+// ERR_ERL_UNEXPECTED_X_FORWARDED_FOR).
+app.set("trust proxy", 1);
+
 // Basic abuse protection on all /api routes.
 app.use(
   "/api",

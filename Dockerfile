@@ -1,7 +1,7 @@
 # Applyra — portable fullstack (Express + React 19 + Supabase)
-# Railway-friendly: Node 20, build the monorepo, then start the server,
+# Railway-friendly: Node 22, build the monorepo, then start the server,
 # which also serves the built client in production.
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 

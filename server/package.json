@@ -17,7 +17,7 @@
     "typescript": "^5.7.2"
   },
   "engines": {
-    "node": ">=20 <25"
+    "node": ">=22 <25"
   },
   "main": "dist/index.js",
   "name": "applyra-server",
