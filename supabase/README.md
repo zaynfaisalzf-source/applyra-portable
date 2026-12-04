@@ -22,6 +22,7 @@ folder is now **one canonical schema, defined once**:
 | `migrations/0002_applications_payments.sql` | `applications` (stage 0–7, capitalised statuses), `payments` (incl. JazzCash fields), `payment_events` |
 | `migrations/0003_authorizations_rls.sql` | `user_authorizations`, `duplicate_cases`, `notifications`, `support_tickets` + **all** RLS policies |
 | `migrations/0004_storage_buckets.sql` | Private bucket `student-documents` + storage-object policies |
+| `migrations/0006_grants.sql` | Table privileges: `service_role` ALL + `authenticated` CRUD on all tables in `public`, + default privileges for future tables (raw-DDL tables are owned by `postgres` and get NO grants by default — without this, every query fails `42501 permission denied`) |
 | `MIGRATION.md` | Data-migration note: SQLite → Postgres mapping |
 
 There is no `0005` any more, and the rebuild-spec tables
