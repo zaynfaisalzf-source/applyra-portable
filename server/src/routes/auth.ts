@@ -87,8 +87,21 @@ authRouter.post(
     if (!student || !student.verifyCode || student.verifyCode !== body.code) {
       throw new ApiError(400, "invalid_code", "Invalid verification code");
     }
-    const updated = await store.updateStudent(student.id, { emailVerified: 1, verifyCode: null });
-    res.json({ ok: true, student: updated ? publicStudent(updated) : publicStudent(student) });
+    // A correct code proves ownership of the email, so issue a fresh
+    // session here too: the client expects `{ token, student }` (a
+    // verified user lands on the dashboard, logged in). Previously this
+    // returned `{ ok: true, student }` with no token, so the client stored
+    // `undefined` as the session token and the user was bounced back to
+    // the login screen right after verifying.
+    const token = newSessionToken();
+    const updated = await store.updateStudent(student.id, {
+      emailVerified: 1,
+      verifyCode: null,
+      sessionToken: token,
+      sessionExpiresAt: newSessionExpiry(),
+    });
+    const current = updated ?? student;
+    res.json({ token, student: publicStudent(current) });
   }),
 );
 

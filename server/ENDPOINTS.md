@@ -21,7 +21,7 @@ return 403 for non-admins. Validation failures return 400
 | Action | Method + Path | Inputs | Outputs |
 |---|---|---|---|
 | register | POST `/api/auth/register` | fullName 2–80, email, password 6–100 | 201 `{ token, student }`; first-ever account gets role `admin`; creates empty profile + welcome notification; 6-digit `verifyCode` stored, **never returned** |
-| verifyEmail | POST `/api/auth/verify-email` | email, code (6 digits) | `{ ok, student }`; wrong code → 400 |
+| verifyEmail | POST `/api/auth/verify-email` | email, code (6 digits) | `{ token, student }` — a correct code also issues a fresh session; wrong code → 400 |
 | resendVerification | POST `/api/auth/resend-verification` | email | `{ ok: true }` always (never reveals whether the email exists); regenerates code |
 | login | POST `/api/auth/login` | email, password | `{ token, student }`; blocked → 403; wrong password → 401; legacy SHA-256 hash transparently re-hashed to bcrypt on success |
 | logout | POST `/api/auth/logout` | token | `{ ok: true }`; clears session token + expiry |

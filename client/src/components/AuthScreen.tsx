@@ -111,10 +111,23 @@ function GoogleSignInButton({
   );
 }
 
-export function AuthScreen({ onAuth }: { onAuth: (token: string) => void }) {
-  const [page, setPage] = useState<AuthPage>("home");
+export function AuthScreen({
+  onAuth,
+  initialPage = "home",
+  initialEmail = "",
+  onSkipVerify,
+}: {
+  onAuth: (token: string) => void;
+  /** Page to open on (used by the App's verify-first gate for unverified sessions). */
+  initialPage?: AuthPage;
+  /** Email to prefill (used by the App's verify-first gate). */
+  initialEmail?: string;
+  /** When set, the verify card offers "Continue to dashboard without verifying". */
+  onSkipVerify?: () => void;
+}) {
+  const [page, setPage] = useState<AuthPage>(initialPage);
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -626,6 +639,11 @@ export function AuthScreen({ onAuth }: { onAuth: (token: string) => void }) {
         >
           {resend.isPending ? "Requesting…" : "Resend verification code"}
         </button>
+        {onSkipVerify && (
+          <button onClick={onSkipVerify} className={`${btnGhost} w-full`}>
+            Continue to dashboard without verifying
+          </button>
+        )}
         <p className="text-xs leading-relaxed text-[#6d6a80]">
           No code arrived? Email delivery depends on the server&apos;s email
           service (Supabase SMTP). Your account and dashboard still work

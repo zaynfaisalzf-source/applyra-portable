@@ -17,6 +17,10 @@ import { DashboardShell } from "./components/Dashboard";
 export default function App() {
   const qc = useQueryClient();
   const [token, setTokenState] = useState<string>(() => getToken());
+  // Unverified users are shown the verify screen first (see the gate
+  // below); "Continue to dashboard" sets this so the dashboard still
+  // works while verification is pending.
+  const [skipVerify, setSkipVerify] = useState(false);
 
   const sessionQ = useQuery({
     queryKey: ["session"],
@@ -34,12 +38,16 @@ export default function App() {
   const onAuth = (t: string) => {
     setToken(t);
     setTokenState(t);
+    // Refetch the session so a just-completed login / registration /
+    // verification is reflected immediately (notably emailVerified).
+    qc.invalidateQueries({ queryKey: ["session"] });
   };
   const logout = useMutation({
     mutationFn: async () => await api.logout(),
     onSettled: () => {
       clearToken();
       setTokenState("");
+      setSkipVerify(false);
       qc.clear();
     },
   });
@@ -65,6 +73,26 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#09090f] text-white">
         <AuthScreen onAuth={onAuth} />
+      </div>
+    );
+  }
+
+  // Verify-first gate: a logged-in user whose email is still unverified
+  // is asked for the 6-digit code DIRECTLY (instead of landing on the
+  // dashboard and having to find the small banner link). The verify
+  // screen offers "Continue to dashboard without verifying", so nobody
+  // is locked out while email delivery is still being set up. Google
+  // sign-ins skip this gate: Google already proved the email, so the
+  // server marks those accounts verified.
+  if (!sessionQ.data.student.emailVerified && !skipVerify) {
+    return (
+      <div className="min-h-screen bg-[#09090f] text-white">
+        <AuthScreen
+          onAuth={onAuth}
+          initialPage="verify"
+          initialEmail={sessionQ.data.student.email}
+          onSkipVerify={() => setSkipVerify(true)}
+        />
       </div>
     );
   }
